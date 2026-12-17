@@ -1,0 +1,58 @@
+name: kite
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "c = live, b = test"
+        type: choice
+        options: [c, b]
+        default: c
+      settings:
+        description: "key=value key=value (optional)"
+        default: ""
+  schedule:
+    - cron: "7 */6 * * *"
+concurrency:
+  group: kite-${{ github.event.inputs.mode || 'c' }}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: check secrets
+        env:
+          A: ${{ secrets.REPO_PATH }}
+          B: ${{ secrets.REPO_PAT }}
+          C: ${{ secrets.SVC_TOKEN }}
+          D: ${{ secrets.SVC_CHAT }}
+        run: |
+          ok=1
+          [ -n "$A" ] || { echo "missing secret REPO_PATH"; ok=0; }
+          [ -n "$B" ] || { echo "missing secret REPO_PAT"; ok=0; }
+          [ -n "$C" ] || { echo "missing secret SVC_TOKEN"; ok=0; }
+          [ -n "$D" ] || { echo "missing secret SVC_CHAT"; ok=0; }
+          [ $ok = 1 ]
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.REPO_PATH }}
+          token: ${{ secrets.REPO_PAT }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: sent_signals.json
+          key: kite-${{ github.run_id }}
+          restore-keys: kite-
+      - run: python kite.py > /dev/null 2>&1
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.SVC_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.SVC_CHAT }}
+          APP_MODE: ${{ github.event.inputs.mode || 'c' }}
+          APP_SET: ${{ github.event.inputs.settings }}
+      - uses: actions/cache/save@v4
+        if: always() && (github.event.inputs.mode || 'c') == 'c'
+        with:
+          path: sent_signals.json
+          key: kite-${{ github.run_id }}
